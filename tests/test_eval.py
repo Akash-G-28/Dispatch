@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
 
+import pytest
+
 import app.eval
 from app.eval.rubric import score
-from app.eval.run_eval import main
+from app.eval.run_eval import load_cases, main
 from app.orchestration.planner import ClassificationResult, RuleBasedClassifier
 
 EXPECTED = {"expected_sensitivity": "HIGH", "expected_pattern": "workflow automation"}
@@ -77,3 +79,16 @@ async def test_run_eval_main_prints_summary(capsys):
     summary = json.loads(capsys.readouterr().out)
     assert summary["cases"] == len(summary["results"])
     assert summary["fully_passing"] <= summary["cases"]
+
+
+def test_load_cases_skips_blank_lines(tmp_path):
+    path = tmp_path / "cases.jsonl"
+    path.write_text('{"request":"a"}\n\n{"request":"b"}\n')
+    assert load_cases(path) == [{"request": "a"}, {"request": "b"}]
+
+
+def test_load_cases_names_the_offending_line(tmp_path):
+    path = tmp_path / "cases.jsonl"
+    path.write_text('{"request":"a"}\nnot-json\n')
+    with pytest.raises(ValueError, match="cases.jsonl line 2 is not valid JSON"):
+        load_cases(path)
