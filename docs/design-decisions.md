@@ -52,7 +52,7 @@ This document captures the key architectural and technical decisions made during
 - Token must be returned only on initial creation
 - The same token is reusable for approval and execution
 - Lost tokens require workflow restart
-- No built-in expiration (could add timestamp validation)
+- Expiration is configurable through `APPROVAL_TOKEN_TTL_MINUTES`
 
 **Future Enhancement**: Add token expiration (e.g., 24-hour TTL) and rotation mechanisms.
 

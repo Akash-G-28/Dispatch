@@ -122,6 +122,7 @@ Every state transition and external operation is logged with:
 ### Approval Token Security
 - Cryptographically secure random tokens (32 bytes URL-safe)
 - SHA-256 hashed before storage
+- Configurable expiration via `APPROVAL_TOKEN_TTL_MINUTES` (24 hours by default)
 - Reusable for approval and execution while the run secret remains valid
 - Never returned after creation
 
@@ -159,7 +160,7 @@ Every state transition and external operation is logged with:
 - Service version
 - Environment (local/staging/production)
 - Connector mode (demo/production)
-- Status (ok/degraded)
+- Status (ok/unavailable), with HTTP 503 when the database is unreachable
 
 ### Sentry Integration
 - Error tracking

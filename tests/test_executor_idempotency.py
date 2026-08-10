@@ -1,21 +1,17 @@
-import secrets
-
 import pytest
 
 from app.orchestration.engine import prepare_workflow
 from app.orchestration.executor import execute_approved_actions
 from app.orchestration.planner import RuleBasedClassifier
-from app.state.models import ApprovalRecord, RunStatus, WorkflowRun
+from app.state.models import ApprovalRecord, RunStatus
 
 
 @pytest.mark.asyncio
-async def test_execution_replay_does_not_duplicate_side_effects(repository, connectors):
-    run = WorkflowRun(
+async def test_execution_replay_does_not_duplicate_side_effects(repository, connectors, make_run):
+    run = make_run(
         run_id="run-1", idempotency_key="idem-0001", requester="demo",
         title="Monthly commentary", raw_request="Automate monthly portfolio commentary drafting",
-        approval_token_hash=secrets.token_hex(32),
     )
-    repository.save(run)
     await prepare_workflow(run, connectors, RuleBasedClassifier(), repository)
     run.approval = ApprovalRecord(approved_by="owner")
     repository.transition(run, RunStatus.APPROVED)

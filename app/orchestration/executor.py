@@ -1,20 +1,19 @@
 import hashlib
+import logging
 import re
 
 from app.connectors import Connectors
+from app.orchestration.failures import mark_failed
 from app.state.models import RunStatus, WorkflowRun
 from app.state.repository import SQLiteRunRepository
-from app.state.transitions import ALLOWED_TRANSITIONS
 
-
-def _stable_suffix(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()[:8]
+logger = logging.getLogger(__name__)
 
 
 def _slug(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower())
     slug = slug[:60].strip("-")
-    return slug or f"dispatch-{_stable_suffix(value)}"
+    return slug or f"dispatch-{hashlib.sha256(value.encode()).hexdigest()[:8]}"
 
 
 async def execute_approved_actions(
@@ -27,7 +26,7 @@ async def execute_approved_actions(
         return repository.get(run.run_id)
     try:
         base_name = _slug(run.title)
-        suffix = _stable_suffix(run.run_id)
+        suffix = hashlib.sha256(run.run_id.encode()).hexdigest()[:8]
         repo_name = f"{base_name[:51].rstrip('-')}-{suffix}"
         repo_result, _ = await repository.async_effect(
             f"{run.run_id}:github:create_repo:{repo_name}", run.run_id,
@@ -44,20 +43,32 @@ async def execute_approved_actions(
             )
             issues.append(cached)
         run.artifacts.update({"repository": repo_result, "issues": issues})
-        slack, _ = await repository.async_effect(
-            f"{run.run_id}:slack:completion", run.run_id,
+        repository.transition(run, RunStatus.COMPLETED)
+    except Exception as exc:
+        logger.exception("Delivery execution failed for run %s", run.run_id)
+        mark_failed(run, repository, exc)
+        raise
+    await _notify_completion(run, connectors, repository)
+    return run
+
+
+async def _notify_completion(
+    run: WorkflowRun, connectors: Connectors, repository: SQLiteRunRepository
+) -> None:
+    """Publish the completion update. Delivery already succeeded and the run is
+    COMPLETED, so a notification failure is surfaced on the run and in the audit
+    trail rather than rolling the run back into FAILED."""
+    repository_url = run.artifacts.get("repository", {}).get("url", "")
+    try:
+        run.artifacts["slack_update"], _ = await repository.async_effect(
+            f"{run.run_id}:slack:completion",
+            run.run_id,
             lambda: connectors.slack.send_status(
-                f"Run {run.run_id} completed: {repo_result['url']}", state_changed=True
+                f"Run {run.run_id} completed: {repository_url}", state_changed=True
             ),
         )
-        run.artifacts["slack_update"] = slack
-        repository.transition(run, RunStatus.COMPLETED)
-        return run
     except Exception as exc:
-        run.error = str(exc)
-        if RunStatus.FAILED in ALLOWED_TRANSITIONS[run.status]:
-            repository.transition(run, RunStatus.FAILED)
-        else:
-            repository.save(run)
-            repository.audit(run.run_id, "execution_failed", {"error": run.error})
-        raise
+        logger.exception("Completion notification failed for run %s", run.run_id)
+        run.artifacts["slack_update"] = {"status": "failed", "error": str(exc)}
+        repository.audit(run.run_id, "notification_failed", {"error": str(exc)})
+    repository.save(run)

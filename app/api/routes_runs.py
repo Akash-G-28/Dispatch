@@ -1,33 +1,34 @@
-import hashlib
+import logging
 import secrets
-import sqlite3
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
+from app.api.deps import (
+    get_connectors,
+    get_repository,
+    load_run,
+    require_approval_token,
+    storage_unavailable,
+)
 from app.api.schemas import CreateRunRequest, CreateRunResponse, ExecuteRequest
 from app.connectors import Connectors
-from app.orchestration.engine import prepare_workflow
+from app.core.config import get_settings
+from app.core.security import require_api_key, token_hash
+from app.orchestration.engine import WorkflowPreparationError, prepare_workflow
 from app.orchestration.executor import execute_approved_actions
 from app.orchestration.planner import RuleBasedClassifier
-from app.state.models import RunStatus, WorkflowRun
-from app.state.repository import RunNotFoundError, SQLiteRunRepository
+from app.state.models import RunStatus, WorkflowRun, utcnow
+from app.state.repository import (
+    DuplicateIdempotencyKeyError,
+    RepositoryError,
+    SQLiteRunRepository,
+)
 
-router = APIRouter(prefix="/runs")
+logger = logging.getLogger(__name__)
 
-
-def get_repository() -> SQLiteRunRepository:
-    from app.main import repository
-    return repository
-
-
-def get_connectors() -> Connectors:
-    from app.main import connectors
-    return connectors
-
-
-def token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
 
 
 @router.post(
@@ -49,29 +50,39 @@ async def create_run(
     repository: SQLiteRunRepository = Depends(get_repository),
     connectors: Connectors = Depends(get_connectors),
 ) -> CreateRunResponse:
-    existing = repository.get_by_idempotency_key(request.idempotency_key)
+    try:
+        existing = repository.get_by_idempotency_key(request.idempotency_key)
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
     if existing:
         response.status_code = status.HTTP_200_OK
         return CreateRunResponse(run=existing)
     approval_token = secrets.token_urlsafe(32)
+    ttl_minutes = get_settings().approval_token_ttl_minutes
     run = WorkflowRun(
-        run_id=str(uuid4()), approval_token_hash=token_hash(approval_token), **request.model_dump()
+        run_id=str(uuid4()),
+        approval_token_hash=token_hash(approval_token),
+        approval_token_expires_at=utcnow() + timedelta(minutes=ttl_minutes),
+        **request.model_dump(),
     )
     try:
         repository.save(run)
-    except sqlite3.IntegrityError:
-        existing = repository.get_by_idempotency_key(request.idempotency_key)
-        if existing:
-            response.status_code = status.HTTP_200_OK
-            return CreateRunResponse(run=existing)
-        raise
-    repository.audit(run.run_id, "run_received", {"requester": run.requester})
+        repository.audit(run.run_id, "run_received", {"requester": run.requester})
+    except DuplicateIdempotencyKeyError as exc:
+        # Concurrent submissions with the same key: return the run that won the race.
+        concurrent = repository.get_by_idempotency_key(request.idempotency_key)
+        if concurrent is None:
+            raise storage_unavailable(exc) from exc
+        response.status_code = status.HTTP_200_OK
+        return CreateRunResponse(run=concurrent)
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
     try:
         await prepare_workflow(run, connectors, RuleBasedClassifier(), repository)
-    except Exception as exc:
+    except WorkflowPreparationError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail={"run_id": run.run_id, "error": f"Upstream dependency failure: {exc}"},
+            detail=f"Run {run.run_id} was recorded but preparation failed: {exc}",
         ) from exc
     return CreateRunResponse(run=run, approval_token=approval_token)
 
@@ -87,11 +98,8 @@ async def create_run(
     ),
     operation_id="get_workflow_run",
 )
-async def get_run(run_id: str, repository: SQLiteRunRepository = Depends(get_repository)) -> WorkflowRun:
-    try:
-        return repository.get(run_id)
-    except RunNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Run not found") from exc
+async def get_run(run: WorkflowRun = Depends(load_run)) -> WorkflowRun:
+    return run
 
 
 @router.post(
@@ -107,20 +115,26 @@ async def get_run(run_id: str, repository: SQLiteRunRepository = Depends(get_rep
     operation_id="execute_approved_plan",
 )
 async def execute_run(
-    run_id: str,
     request: ExecuteRequest,
+    run: WorkflowRun = Depends(load_run),
     repository: SQLiteRunRepository = Depends(get_repository),
     connectors: Connectors = Depends(get_connectors),
 ) -> WorkflowRun:
-    try:
-        run = repository.get(run_id)
-    except RunNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Run not found") from exc
-    if not run.approval_token_hash or not secrets.compare_digest(run.approval_token_hash, token_hash(request.approval_token)):
-        raise HTTPException(status_code=403, detail="Invalid approval token")
-    if run.status in {RunStatus.COMPLETED, RunStatus.EXECUTING}:
+    require_approval_token(run, request.approval_token)
+    if run.status == RunStatus.COMPLETED:
         return run
     try:
         return await execute_approved_actions(run, connectors, repository)
     except PermissionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        # Invalid state transition, for example a cancelled or already executing run.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
+    except Exception as exc:
+        logger.exception("Execution failed for run %s", run.run_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Execution failed for run {run.run_id}: {exc}",
+        ) from exc

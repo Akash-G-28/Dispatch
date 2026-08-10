@@ -18,7 +18,8 @@ This document describes the security architecture, threat model, and security co
 - Trusted internal network (no TLS required for demo mode)
 - Database access is restricted to application layer
 - Approval tokens are transmitted over secure channels in production
-- Human approvers are authenticated via external system (not implemented in demo)
+- Callers authenticate to `/runs` with the optional local or configured static `API_KEY`; per-approver
+  identity remains an external concern
 
 ## Security Controls
 
@@ -27,7 +28,7 @@ This document describes the security architecture, threat model, and security co
 **Control**: Explicit human approval required before any write operations.
 
 **Implementation**:
-- Cryptographically secure approval tokens
+- Cryptographically secure approval tokens with configurable expiration
 - Token hash stored in database (token never returned after creation)
 - Approval record persisted with approver identity and timestamp
 - Executor verifies both approval record and token hash before execution
@@ -37,7 +38,7 @@ This document describes the security architecture, threat model, and security co
 - Autonomous AI actions
 
 **Limitations**:
-- No built-in approver authentication (requires external integration)
+- API-key authentication is service-level, not per-approver (no RBAC)
 - `approved_by` is unauthenticated free text, so the approval record attests intent, not identity
 - The token is returned to the caller that created the run, so a requester holding it can approve its own run
 - Token must be transmitted securely to approver
@@ -116,11 +117,10 @@ ALLOWED_TRANSITIONS = {
 - Constant-time comparison for verification
 
 **Threats Mitigated**:
-- Token replay attacks
 - Token leakage from database dumps
 
 **Limitations**:
-- No token expiration in current implementation
+- Token TTL is configurable with `APPROVAL_TOKEN_TTL_MINUTES` (24 hours by default)
 - Lost tokens require workflow restart
 
 ### 6. Audit Logging

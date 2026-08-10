@@ -40,6 +40,7 @@ class WorkflowRun(BaseModel):
     pending_write_actions: list[str] = Field(default_factory=list)
     approval: ApprovalRecord | None = None
     approval_token_hash: str | None = Field(default=None, exclude=True)
+    approval_token_expires_at: datetime | None = Field(default=None, exclude=True)
     error: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

@@ -1,9 +1,17 @@
+import logging
+
 from app.connectors import Connectors
 from app.orchestration.drafter import draft_solution_brief
+from app.orchestration.failures import mark_failed
 from app.orchestration.planner import Classifier
 from app.state.models import RunStatus, WorkflowRun
 from app.state.repository import SQLiteRunRepository
-from app.state.transitions import ALLOWED_TRANSITIONS
+
+logger = logging.getLogger(__name__)
+
+
+class WorkflowPreparationError(RuntimeError):
+    """Raised when classification, standards retrieval, or drafting fails."""
 
 
 async def prepare_workflow(
@@ -22,12 +30,8 @@ async def prepare_workflow(
         run.artifacts["solution_brief"] = await draft_solution_brief(run, classification, standards)
         repository.save(run)
         repository.transition(run, RunStatus.PENDING_APPROVAL)
-        return run
     except Exception as exc:
-        run.error = str(exc)
-        if RunStatus.FAILED in ALLOWED_TRANSITIONS[run.status]:
-            repository.transition(run, RunStatus.FAILED)
-        else:
-            repository.save(run)
-            repository.audit(run.run_id, "workflow_preparation_failed", {"error": run.error})
-        raise
+        logger.exception("Workflow preparation failed for run %s", run.run_id)
+        mark_failed(run, repository, exc)
+        raise WorkflowPreparationError(f"Preparation failed for run {run.run_id}: {exc}") from exc
+    return run

@@ -6,9 +6,6 @@ from app.core.sentry_setup import traced
 class NotionMCPConnector(BaseConnector):
     name = "notion"
 
-    async def healthcheck(self) -> dict:
-        return {"connector": self.name, "status": "demo"}
-
     async def get_relevant_standards(self, use_case_type: str) -> list[dict]:
         assert_tool_allowed("notion.search")
         with traced("connector.notion", "Retrieve relevant standards"):

@@ -1,11 +1,19 @@
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import sentry_sdk
 
+logger = logging.getLogger(__name__)
+
 
 def configure_sentry(dsn: str, environment: str) -> None:
-    if dsn:
+    """Initialize error reporting. A misconfigured DSN is logged rather than
+    preventing the service from starting, since tracing is not required to serve requests."""
+    if not dsn:
+        logger.info("SENTRY_DSN is not set; error reporting is disabled")
+        return
+    try:
         def before_send(event, hint):
             request = event.get("request")
             if request:
@@ -17,9 +25,12 @@ def configure_sentry(dsn: str, environment: str) -> None:
             dsn=dsn,
             environment=environment,
             traces_sample_rate=1.0,
+            send_default_pii=False,
             include_local_variables=False,
             before_send=before_send,
         )
+    except Exception:
+        logger.exception("Sentry initialization failed; continuing without error reporting")
 
 
 @contextmanager

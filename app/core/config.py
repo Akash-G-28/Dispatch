@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_env: str = "local"
-    app_host: str = "0.0.0.0"
+    app_host: str = "127.0.0.1"
     app_port: int = 8000
     database_url: str = "sqlite:///./workflow.db"
     sentry_dsn: str = ""
@@ -19,6 +19,17 @@ class Settings(BaseSettings):
     slack_bot_token: str = ""
     enable_playwright: bool = False
     connector_mode: str = "demo"
+    api_key: str = ""
+    approval_token_ttl_minutes: int = 1440
+    enable_docs: bool | None = None
+
+    @property
+    def is_local(self) -> bool:
+        return self.app_env.lower() in {"local", "dev", "development", "test"}
+
+    @property
+    def docs_visible(self) -> bool:
+        return self.is_local if self.enable_docs is None else self.enable_docs
 
 
 @lru_cache

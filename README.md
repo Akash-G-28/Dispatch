@@ -71,7 +71,8 @@ Open `http://localhost:8000/docs` for the interactive API.
 
 ## Demo flow
 
-Create a run. Save the `approval_token`: it is returned only on first creation.
+Create a run. Save the `approval_token`: it is returned only on first creation and expires after the
+configured `APPROVAL_TOKEN_TTL_MINUTES` (24 hours by default).
 
 ```bash
 curl -X POST http://localhost:8000/runs -H "Content-Type: application/json" -d '{
