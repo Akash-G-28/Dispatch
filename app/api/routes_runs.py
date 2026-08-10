@@ -4,27 +4,18 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.api.deps import get_connectors, get_repository, load_run, require_approval_token
 from app.api.schemas import CreateRunRequest, CreateRunResponse, ExecuteRequest
 from app.connectors import Connectors
 from app.core.config import get_settings
-from app.core.security import require_api_key, token_hash, verify_approval_token
+from app.core.security import require_api_key, token_hash
 from app.orchestration.engine import prepare_workflow
 from app.orchestration.executor import execute_approved_actions
 from app.orchestration.planner import RuleBasedClassifier
 from app.state.models import RunStatus, WorkflowRun, utcnow
-from app.state.repository import RunNotFoundError, SQLiteRunRepository
+from app.state.repository import SQLiteRunRepository
 
 router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
-
-
-def get_repository() -> SQLiteRunRepository:
-    from app.main import repository
-    return repository
-
-
-def get_connectors() -> Connectors:
-    from app.main import connectors
-    return connectors
 
 
 @router.post(
@@ -73,11 +64,8 @@ async def create_run(
     ),
     operation_id="get_workflow_run",
 )
-async def get_run(run_id: str, repository: SQLiteRunRepository = Depends(get_repository)) -> WorkflowRun:
-    try:
-        return repository.get(run_id)
-    except RunNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Run not found") from exc
+async def get_run(run: WorkflowRun = Depends(load_run)) -> WorkflowRun:
+    return run
 
 
 @router.post(
@@ -93,16 +81,12 @@ async def get_run(run_id: str, repository: SQLiteRunRepository = Depends(get_rep
     operation_id="execute_approved_plan",
 )
 async def execute_run(
-    run_id: str,
     request: ExecuteRequest,
+    run: WorkflowRun = Depends(load_run),
     repository: SQLiteRunRepository = Depends(get_repository),
     connectors: Connectors = Depends(get_connectors),
 ) -> WorkflowRun:
-    try:
-        run = repository.get(run_id)
-    except RunNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Run not found") from exc
-    verify_approval_token(run, request.approval_token)
+    require_approval_token(run, request.approval_token)
     if run.status == RunStatus.COMPLETED:
         return run
     try:

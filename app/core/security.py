@@ -4,11 +4,16 @@ import secrets
 from fastapi import Header, HTTPException, status
 
 from app.core.config import get_settings
-from app.state.models import WorkflowRun, utcnow
 
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def token_matches(expected_hash: str | None, token: str) -> bool:
+    if not expected_hash:
+        return False
+    return secrets.compare_digest(expected_hash, token_hash(token))
 
 
 def require_api_key(
@@ -37,12 +42,3 @@ def require_api_key(
             detail="Missing or invalid API key",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-
-def verify_approval_token(run: WorkflowRun, presented_token: str) -> None:
-    if not run.approval_token_hash or not secrets.compare_digest(
-        run.approval_token_hash, token_hash(presented_token)
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid approval token")
-    if run.approval_token_expires_at and run.approval_token_expires_at <= utcnow():
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Approval token expired")

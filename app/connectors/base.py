@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import ABC
 
 
 class ConnectorError(RuntimeError):
@@ -7,7 +7,7 @@ class ConnectorError(RuntimeError):
 
 class BaseConnector(ABC):
     name: str
+    mode: str = "demo"
 
-    @abstractmethod
-    async def healthcheck(self) -> dict: ...
-
+    async def healthcheck(self) -> dict:
+        return {"connector": self.name, "status": self.mode}

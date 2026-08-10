@@ -4,11 +4,11 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes_runs import get_connectors, get_repository
+from app.api.deps import get_connectors, get_repository
 from app.core.config import Settings, get_settings
 from app.core.security import token_hash
 from app.main import app
-from app.state.models import RunStatus, WorkflowRun, utcnow
+from app.state.models import RunStatus, utcnow
 
 RUN_PAYLOAD = {
     "requester": "business-owner",
@@ -64,19 +64,13 @@ def test_authenticated_flow_accepts_bearer_token(client):
     assert executed.json()["status"] == RunStatus.COMPLETED
 
 
-def test_expired_approval_token_is_rejected(client, repository):
+def test_expired_approval_token_is_rejected(client, make_run):
     token = secrets.token_urlsafe(32)
-    run = WorkflowRun(
-        run_id="expired-run",
-        idempotency_key="expired-run-key",
-        requester="business-owner",
-        title="Expired token run",
-        raw_request="Can AI help automate monthly exposure commentary generation?",
+    run = make_run(
         status=RunStatus.PENDING_APPROVAL,
         approval_token_hash=token_hash(token),
         approval_token_expires_at=utcnow() - timedelta(minutes=1),
     )
-    repository.save(run)
     response = client.post(
         f"/runs/{run.run_id}/approve",
         json={"approved_by": "control-owner", "approval_token": token},
