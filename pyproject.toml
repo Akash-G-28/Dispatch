@@ -9,7 +9,6 @@ keywords = ["ai", "fastapi", "workflow", "governance", "human-in-the-loop", "mcp
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Framework :: FastAPI",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
