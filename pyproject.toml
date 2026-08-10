@@ -1,6 +1,6 @@
 [project]
 name = "ai-delivery-control-plane"
-version = "0.1."
+version = "0.1.0"
 description = "Approval-gated control plane for turning AI requests into auditable delivery workflows"
 readme = "README.md"
 requires-python = ">=3.11"
