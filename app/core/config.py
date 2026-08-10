@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     @field_validator("enable_docs", mode="before")
     @classmethod
-    def empty_enable_docs_as_none(cls, value):
+    def empty_enable_docs_as_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
