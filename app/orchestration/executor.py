@@ -10,10 +10,14 @@ from app.state.repository import SQLiteRunRepository
 logger = logging.getLogger(__name__)
 
 
+def _hash_suffix(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:8]
+
+
 def _slug(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower())
     slug = slug[:60].strip("-")
-    return slug or f"dispatch-{hashlib.sha256(value.encode()).hexdigest()[:8]}"
+    return slug or f"dispatch-{_hash_suffix(value)}"
 
 
 async def execute_approved_actions(
@@ -26,7 +30,7 @@ async def execute_approved_actions(
         return repository.get(run.run_id)
     try:
         base_name = _slug(run.title)
-        suffix = hashlib.sha256(run.run_id.encode()).hexdigest()[:8]
+        suffix = _hash_suffix(run.run_id)
         repo_name = f"{base_name[:51].rstrip('-')}-{suffix}"
         repo_result, _ = await repository.async_effect(
             f"{run.run_id}:github:create_repo:{repo_name}", run.run_id,

@@ -106,19 +106,9 @@ class SQLiteRunRepository:
 
     def save(self, run: WorkflowRun) -> WorkflowRun:
         previous_updated_at = run.updated_at
-        run.updated_at = utcnow()
-        # Token fields are excluded from public API serialization but must survive persistence.
-        persisted = run.model_dump(mode="json")
-        persisted["approval_token_hash"] = run.approval_token_hash
-        expires_at = run.approval_token_expires_at
-        persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
-        payload = json.dumps(persisted)
         try:
             with self._session("run save", write=True) as db:
-                db.execute(
-                    "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, payload=excluded.payload",
-                    (run.run_id, run.idempotency_key, run.status.value, payload),
-                )
+                self._persist_run(db, run)
         except sqlite3.IntegrityError as exc:
             run.updated_at = previous_updated_at
             raise DuplicateIdempotencyKeyError(run.idempotency_key) from exc
@@ -157,23 +147,12 @@ class SQLiteRunRepository:
         run.status = target
         try:
             with self._session("state transition", write=True) as db:
-                run.updated_at = utcnow()
-                persisted = run.model_dump(mode="json")
-                persisted["approval_token_hash"] = run.approval_token_hash
-                expires_at = run.approval_token_expires_at
-                persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
-                db.execute(
-                    "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, payload=excluded.payload",
-                    (run.run_id, run.idempotency_key, run.status.value, json.dumps(persisted)),
-                )
-                db.execute(
-                    "INSERT INTO audit_events(run_id,event,details,created_at) VALUES (?,?,?,?)",
-                    (
-                        run.run_id,
-                        "state_transition",
-                        json.dumps({"from": previous, "to": target, **(details or {})}, default=str),
-                        utcnow().isoformat(),
-                    ),
+                self._persist_run(db, run)
+                self._insert_audit(
+                    db,
+                    run.run_id,
+                    "state_transition",
+                    {"from": previous, "to": target, **(details or {})},
                 )
         except Exception:
             run.status = previous
@@ -191,28 +170,51 @@ class SQLiteRunRepository:
                 if not row or RunStatus(row["status"]) != previous:
                     run.status = previous
                     return False
-                run.updated_at = utcnow()
-                persisted = run.model_dump(mode="json")
-                persisted["approval_token_hash"] = run.approval_token_hash
-                expires_at = run.approval_token_expires_at
-                persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
-                db.execute(
-                    "UPDATE runs SET status = ?, payload = ? WHERE run_id = ? AND status = ?",
-                    (run.status.value, json.dumps(persisted), run.run_id, previous.value),
+                self._persist_run(
+                    db,
+                    run,
+                    expected_status=previous,
                 )
-                db.execute(
-                    "INSERT INTO audit_events(run_id,event,details,created_at) VALUES (?,?,?,?)",
-                    (
-                        run.run_id,
-                        "state_transition",
-                        json.dumps({"from": previous, "to": RunStatus.EXECUTING}, default=str),
-                        utcnow().isoformat(),
-                    ),
+                self._insert_audit(
+                    db,
+                    run.run_id,
+                    "state_transition",
+                    {"from": previous, "to": RunStatus.EXECUTING},
                 )
                 return True
         except Exception:
             run.status = previous
             raise
+
+    @staticmethod
+    def _persist_run(
+        db: sqlite3.Connection, run: WorkflowRun, *, expected_status: RunStatus | None = None
+    ) -> None:
+        run.updated_at = utcnow()
+        persisted = run.model_dump(mode="json")
+        persisted["approval_token_hash"] = run.approval_token_hash
+        expires_at = run.approval_token_expires_at
+        persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
+        payload = json.dumps(persisted)
+        if expected_status is None:
+            db.execute(
+                "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, payload=excluded.payload",
+                (run.run_id, run.idempotency_key, run.status.value, payload),
+            )
+        else:
+            db.execute(
+                "UPDATE runs SET status = ?, payload = ? WHERE run_id = ? AND status = ?",
+                (run.status.value, payload, run.run_id, expected_status.value),
+            )
+
+    @staticmethod
+    def _insert_audit(
+        db: sqlite3.Connection, run_id: str, event: str, details: dict
+    ) -> None:
+        db.execute(
+            "INSERT INTO audit_events(run_id,event,details,created_at) VALUES (?,?,?,?)",
+            (run_id, event, json.dumps(details, default=str), utcnow().isoformat()),
+        )
 
     def audit(self, run_id: str, event: str, details: dict) -> None:
         try:
