@@ -1,6 +1,8 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes_approvals import router as approvals_router
@@ -8,7 +10,9 @@ from app.api.routes_runs import router as runs_router
 from app.connectors import demo_connectors
 from app.core.config import get_settings
 from app.core.sentry_setup import configure_sentry
-from app.state.repository import SQLiteRunRepository
+from app.state.repository import RepositoryError, SQLiteRunRepository
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 repository = SQLiteRunRepository(settings.database_url)
@@ -64,6 +68,13 @@ app.include_router(runs_router)
 app.include_router(approvals_router)
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
+    """Log the full traceback so unexpected failures are never lost behind a bare 500."""
+    logger.exception("Unhandled error while serving request", exc_info=exc)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
 @app.get(
     "/health",
     tags=["Service Health"],
@@ -71,11 +82,19 @@ app.include_router(approvals_router)
     description="Returns the application version, environment, and active connector mode.",
     operation_id="check_service_health",
 )
-async def health() -> dict:
-    return {
+async def health() -> JSONResponse:
+    body = {
         "service": "ai-delivery-control-plane",
         "version": __version__,
         "status": "ok",
         "environment": settings.app_env,
         "connector_mode": settings.connector_mode,
+        "database": "ok",
     }
+    try:
+        repository.healthcheck()
+    except RepositoryError as exc:
+        logger.exception("Health check failed")
+        body.update({"status": "unavailable", "database": "unavailable", "detail": str(exc)})
+        return JSONResponse(status_code=503, content=body)
+    return JSONResponse(content=body)

@@ -5,7 +5,10 @@ from app.state.models import WorkflowRun
 async def draft_solution_brief(
     run: WorkflowRun, classification: ClassificationResult, standards: list[dict]
 ) -> str:
-    standards_text = "; ".join(item["title"] for item in standards) or "No matching standards"
+    standards_text = (
+        "; ".join(item.get("title", "Untitled standard") for item in standards)
+        or "No matching standards"
+    )
     return f"""# Solution Brief: {run.title}
 
 ## Problem statement

@@ -1,9 +1,13 @@
+import logging
 import re
 
 from app.connectors import Connectors
 from app.connectors.github_mcp import demo_issue_payload, demo_repo_payload
+from app.orchestration.failures import mark_failed
 from app.state.models import RunStatus, WorkflowRun
 from app.state.repository import SQLiteRunRepository
+
+logger = logging.getLogger(__name__)
 
 
 def _slug(value: str) -> str:
@@ -37,13 +41,27 @@ async def execute_approved_actions(
             issues.append(cached)
         run.artifacts.update({"repository": repo_result, "issues": issues})
         repository.transition(run, RunStatus.COMPLETED)
-        slack = await connectors.slack.send_status(
-            f"Run {run.run_id} completed: {repo_result['url']}", state_changed=True
-        )
-        run.artifacts["slack_update"] = slack
-        repository.save(run)
-        return run
     except Exception as exc:
-        run.error = str(exc)
-        repository.transition(run, RunStatus.FAILED)
+        logger.exception("Delivery execution failed for run %s", run.run_id)
+        mark_failed(run, repository, exc)
         raise
+    await _notify_completion(run, connectors, repository)
+    return run
+
+
+async def _notify_completion(
+    run: WorkflowRun, connectors: Connectors, repository: SQLiteRunRepository
+) -> None:
+    """Publish the completion update. Delivery already succeeded and the run is
+    COMPLETED, so a notification failure is surfaced on the run and in the audit
+    trail rather than rolling the run back into FAILED."""
+    repository_url = run.artifacts.get("repository", {}).get("url", "")
+    try:
+        run.artifacts["slack_update"] = await connectors.slack.send_status(
+            f"Run {run.run_id} completed: {repository_url}", state_changed=True
+        )
+    except Exception as exc:
+        logger.exception("Completion notification failed for run %s", run.run_id)
+        run.artifacts["slack_update"] = {"status": "failed", "error": str(exc)}
+        repository.audit(run.run_id, "notification_failed", {"error": str(exc)})
+    repository.save(run)
