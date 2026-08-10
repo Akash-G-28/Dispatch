@@ -1,9 +1,7 @@
-from datetime import UTC, datetime
-
 import pytest
 
 from app.connectors.github_mcp import GitHubMCPConnector
-from app.state.models import RunStatus, WorkflowRun
+from app.state.models import RunStatus
 from app.state.transitions import validate_transition
 
 
@@ -16,4 +14,3 @@ async def test_connector_rejects_write_without_approval():
 def test_state_machine_rejects_execution_before_approval():
     with pytest.raises(ValueError):
         validate_transition(RunStatus.PENDING_APPROVAL, RunStatus.EXECUTING)
-

@@ -1,6 +1,6 @@
 # Design Decisions
 
-This document captures the key architectural and technical decisions made during the development of the AI Delivery Control Plane, along with their rationale and trade-offs.
+This document captures the key architectural and technical decisions made during the development of Dispatch, along with their rationale and trade-offs.
 
 ## 1. SQLite for Persistence (Demo Mode)
 
@@ -37,18 +37,20 @@ This document captures the key architectural and technical decisions made during
 
 **Migration Path**: Replace `RuleBasedClassifier` with LLM-based classifier using structured output prompts (already included in `app/prompts/`).
 
-## 3. One-Time Approval Tokens
+## 3. Approval Tokens
 
-**Decision**: Use cryptographically secure one-time tokens for approval verification.
+**Decision**: Use a cryptographically secure token to prove possession of the run secret for approval and execution.
 
 **Rationale**:
-- Prevents token reuse attacks
+- Keeps the demo API simple while avoiding plaintext token storage
+- Proves possession of the run secret, not human identity or authorization
 - No need for persistent session management
 - Simple implementation with `secrets.token_urlsafe()`
 - Hashed storage prevents token leakage even from database dumps
 
 **Trade-offs**:
 - Token must be returned only on initial creation
+- The same token is reusable for approval and execution
 - Lost tokens require workflow restart
 - No built-in expiration (could add timestamp validation)
 
@@ -122,22 +124,19 @@ This document captures the key architectural and technical decisions made during
 
 **Migration Path**: Replace demo implementations with MCP client calls using authenticated transports.
 
-## 8. Jinja2 Templates for Artifact Generation
+## 8. F-String Artifact Generation
 
-**Decision**: Use Jinja2 templates for solution briefs and other artifacts.
+**Decision**: Generate the current solution brief with an f-string renderer.
 
 **Rationale**:
-- Familiar template syntax
-- Good performance for simple templates
-- Easy to maintain and update
-- Supports template inheritance
+- Deterministic output with no template-loading path
 
 **Trade-offs**:
 - Limited logic compared to code generation
 - Template complexity can grow unbounded
 - No built-in validation of generated content
 
-**Alternative**: LLM-based generation with structured output (considered but rejected for deterministic demo).
+**Alternative**: Jinja2 templates and LLM-based generation remain future options; the packaged templates and prompts are starting assets and are not currently referenced.
 
 ## 9. Sentry for Error Tracking
 

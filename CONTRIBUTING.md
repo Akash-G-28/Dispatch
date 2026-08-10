@@ -1,15 +1,17 @@
 # Contributing
 
-Thanks for helping improve AI Delivery Control Plane.
+Thanks for helping improve Dispatch.
 
 ## Development setup
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
+source .venv/bin/activate
 python -m pip install -e ".[dev]"
 python -m pytest
 ```
+
+On Windows, use `.venv\Scripts\activate`.
 
 Keep changes focused and include tests for behavior changes. External writes must remain approval-gated,
 idempotent, and observable. Never add real credentials or sensitive business data to fixtures.

@@ -1,22 +1,15 @@
 # Dispatch
 
-**Dispatch is an AI Engineering Orchestrator that transforms business ideas into governed engineering execution.**
+**Dispatch is an alpha reference implementation of an orchestration layer for governed engineering execution.**
 
 It classifies the request, gathers context, applies engineering standards, produces a solution brief and delivery plan, enforces human approval, and prepares the downstream workflow for coding tools such as Codex, Cursor, Claude Code, or Devin.
 
-Dispatch is not another code-generation assistant. It is the orchestration layer between business intent and engineering execution.
+It is not another code-generation assistant; it is the orchestration layer between business intent and future engineering execution.
 
 Status: Alpha reference implementation. External connectors currently run in deterministic demo mode and do not create real GitHub, Notion, Slack, or coding-agent resources until their MCP transports are implemented.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
-A production-style FastAPI service that converts a vague business AI request into a structured
-classification, standards-grounded solution brief, explicitly approved delivery plan, idempotent
-GitHub bootstrap, Slack update, and auditable execution trace.
-
-> **Status:** Alpha reference implementation. External connectors run in deterministic demo mode;
-> they do not create real GitHub, Notion, or Slack resources until their MCP transports are implemented.
 
 ## Why this exists
 
@@ -65,11 +58,13 @@ Requires Python 3.11+.
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
+source .venv/bin/activate
 pip install -e ".[dev]"
-copy .env.example .env
+cp .env.example .env
 python -m uvicorn app.main:app --reload
 ```
+
+On Windows, use `.venv\Scripts\activate` and `copy .env.example .env`.
 
 Open `http://localhost:8000/docs` for the interactive API.
 
@@ -136,7 +131,7 @@ python -m app.eval.run_eval
 
 ## Success criteria
 
-- 90%+ valid classifications on a curated evaluation set
+- A small sample evaluation suite exercises representative classifications; it is not a statistical accuracy benchmark.
 - Zero duplicate side effects under retries
 - 100% of write actions require approval
 - Every run produces state-transition audit records and connector traces

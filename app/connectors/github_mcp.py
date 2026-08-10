@@ -1,6 +1,13 @@
+import hashlib
+
 from app.connectors.base import BaseConnector
 from app.core.policies import assert_tool_allowed
 from app.core.sentry_setup import traced
+
+
+def stable_issue_number(repo: str, title: str) -> int:
+    digest = hashlib.sha256(f"{repo}\0{title}".encode()).digest()
+    return int.from_bytes(digest[:4], "big") % 10000
 
 
 class GitHubMCPConnector(BaseConnector):
@@ -17,6 +24,5 @@ class GitHubMCPConnector(BaseConnector):
     async def create_issue(self, repo: str, title: str, body: str, *, approved: bool) -> dict:
         assert_tool_allowed("github.create_issue", approved=approved)
         with traced("connector.github", "Create starter issue"):
-            number = abs(hash((repo, title))) % 10000
+            number = stable_issue_number(repo, title)
             return {"number": number, "title": title, "url": f"https://github.com/{repo}/issues/{number}"}
-

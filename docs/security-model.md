@@ -1,13 +1,13 @@
 # Security Model
 
-This document describes the security architecture, threat model, and security controls implemented in the AI Delivery Control Plane.
+This document describes the security architecture, threat model, and security controls implemented in Dispatch.
 
 ## Threat Model
 
 ### Primary Threats Addressed
 
 1. **Unauthorized External Writes**: Preventing AI systems from creating external resources without human approval
-2. **Token Replay Attacks**: Preventing reuse of approval tokens
+2. **Unauthorized token use**: Restricting access to callers that possess the run secret; token reuse is permitted
 3. **Privilege Escalation**: Ensuring tools cannot exceed their permitted permissions
 4. **Data Exfiltration**: Preventing sensitive data from leaking through logs or monitoring
 5. **State Corruption**: Ensuring workflow state cannot be manipulated to bypass approval gates
@@ -27,7 +27,7 @@ This document describes the security architecture, threat model, and security co
 **Control**: Explicit human approval required before any write operations.
 
 **Implementation**:
-- One-time cryptographically secure approval tokens
+- Cryptographically secure approval tokens
 - Token hash stored in database (token never returned after creation)
 - Approval record persisted with approver identity and timestamp
 - Executor verifies both approval record and token hash before execution
@@ -126,8 +126,8 @@ ALLOWED_TRANSITIONS = {
 **Control**: Complete audit trail of all state transitions and operations.
 
 **Implementation**:
-- Separate audit_log table
-- Every transition logged with timestamp, actor, and context
+- Separate `audit_events` table
+- Every transition logged with timestamp and context
 - Connector operations logged with Sentry spans
 - Immutable audit trail (no updates to audit records)
 
@@ -145,8 +145,7 @@ ALLOWED_TRANSITIONS = {
 
 **Implementation**:
 - Approval token excluded from API responses
-- Raw request content not sent to Sentry
-- PII filtering in connector implementations
+- Sentry `before_send` removes request data and local-variable capture is disabled
 - Environment variables for secrets (never committed)
 
 **Threats Mitigated**:
@@ -154,8 +153,7 @@ ALLOWED_TRANSITIONS = {
 - Credential leakage
 
 **Limitations**:
-- Requires manual sanitization in connector implementations
-- No automatic PII detection
+- The scrubber is not a general PII detector; production deployments need explicit classification and retention controls
 
 ### 8. Demo Mode Isolation
 
@@ -184,7 +182,7 @@ ALLOWED_TRANSITIONS = {
 ### State Layer
 - SQLite database with file permissions
 - Transactional state updates
-- Foreign key constraints
+- Parameterized queries and atomic state/audit transactions
 
 ### Connector Layer
 - Permission checks before tool execution

@@ -1,3 +1,3 @@
-"""AI Delivery Control Plane."""
+"""Dispatch."""
 
 __version__ = "0.1.0"

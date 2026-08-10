@@ -1,6 +1,6 @@
 # Roadmap
 
-This document outlines the development roadmap for the AI Delivery Control Plane, from the current reference implementation to a production-ready governed AI delivery platform.
+This document outlines the technical implementation phases for Dispatch, from the current reference implementation to a production-ready governed AI delivery platform. See the [product roadmap](../ROADMAP.md) for product scope and sequencing.
 
 ## Current Status: Alpha Reference Implementation
 
@@ -191,7 +191,8 @@ Add enterprise-grade features for large-scale deployments.
 ## Phase 6: AI Agent Integration (Q4 2027)
 
 ### Objective
-Enable autonomous AI agents within governed boundaries.
+Enable autonomous coding agents within governed boundaries, as described in V2 of the
+[product roadmap](../ROADMAP.md).
 
 ### Agent Framework
 - [ ] Implement agent sandboxing

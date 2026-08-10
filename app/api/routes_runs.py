@@ -1,8 +1,9 @@
 import hashlib
 import secrets
+import sqlite3
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.api.schemas import CreateRunRequest, CreateRunResponse, ExecuteRequest
 from app.connectors import Connectors
@@ -38,25 +39,40 @@ def token_hash(token: str) -> str:
     description=(
         "Creates a durable workflow run, classifies the business request, retrieves applicable "
         "demo standards, drafts a solution brief, and pauses at the human approval gate. Save the "
-        "returned `run_id` and one-time `approval_token` for the next steps."
+        "returned `run_id` and approval token for the next steps."
     ),
     operation_id="submit_ai_request",
 )
 async def create_run(
     request: CreateRunRequest,
+    response: Response,
     repository: SQLiteRunRepository = Depends(get_repository),
     connectors: Connectors = Depends(get_connectors),
 ) -> CreateRunResponse:
     existing = repository.get_by_idempotency_key(request.idempotency_key)
     if existing:
+        response.status_code = status.HTTP_200_OK
         return CreateRunResponse(run=existing)
     approval_token = secrets.token_urlsafe(32)
     run = WorkflowRun(
         run_id=str(uuid4()), approval_token_hash=token_hash(approval_token), **request.model_dump()
     )
-    repository.save(run)
+    try:
+        repository.save(run)
+    except sqlite3.IntegrityError:
+        existing = repository.get_by_idempotency_key(request.idempotency_key)
+        if existing:
+            response.status_code = status.HTTP_200_OK
+            return CreateRunResponse(run=existing)
+        raise
     repository.audit(run.run_id, "run_received", {"requester": run.requester})
-    await prepare_workflow(run, connectors, RuleBasedClassifier(), repository)
+    try:
+        await prepare_workflow(run, connectors, RuleBasedClassifier(), repository)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"run_id": run.run_id, "error": f"Upstream dependency failure: {exc}"},
+        ) from exc
     return CreateRunResponse(run=run, approval_token=approval_token)
 
 
@@ -102,7 +118,7 @@ async def execute_run(
         raise HTTPException(status_code=404, detail="Run not found") from exc
     if not run.approval_token_hash or not secrets.compare_digest(run.approval_token_hash, token_hash(request.approval_token)):
         raise HTTPException(status_code=403, detail="Invalid approval token")
-    if run.status == RunStatus.COMPLETED:
+    if run.status in {RunStatus.COMPLETED, RunStatus.EXECUTING}:
         return run
     try:
         return await execute_approved_actions(run, connectors, repository)

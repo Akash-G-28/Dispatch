@@ -1,3 +1,4 @@
+import sqlite3
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -22,7 +23,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="AI Delivery Control Plane",
+    title="Dispatch",
     summary="Turn AI requests into approved, auditable delivery workflows.",
     description=(
         "A human-in-the-loop control plane that classifies business AI requests, drafts "
@@ -72,10 +73,15 @@ app.include_router(approvals_router)
     operation_id="check_service_health",
 )
 async def health() -> dict:
+    try:
+        repository.healthcheck()
+        health_status = "ok"
+    except (OSError, sqlite3.Error):
+        health_status = "degraded"
     return {
-        "service": "ai-delivery-control-plane",
+        "service": "dispatch",
         "version": __version__,
-        "status": "ok",
+        "status": health_status,
         "environment": settings.app_env,
         "connector_mode": settings.connector_mode,
     }
