@@ -1,11 +1,7 @@
-import os
 import secrets
 from collections.abc import Callable
 
 import pytest
-
-# Keep the module-level repository in app.main off the filesystem during tests.
-os.environ.setdefault("DATABASE_URL", ":memory:")
 
 from app.connectors import demo_connectors
 from app.core.security import token_hash

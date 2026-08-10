@@ -1,19 +1,32 @@
+import logging
 import secrets
 from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.deps import get_connectors, get_repository, load_run, require_approval_token
+from app.api.deps import (
+    get_connectors,
+    get_repository,
+    load_run,
+    require_approval_token,
+    storage_unavailable,
+)
 from app.api.schemas import CreateRunRequest, CreateRunResponse, ExecuteRequest
 from app.connectors import Connectors
 from app.core.config import get_settings
 from app.core.security import require_api_key, token_hash
-from app.orchestration.engine import prepare_workflow
+from app.orchestration.engine import WorkflowPreparationError, prepare_workflow
 from app.orchestration.executor import execute_approved_actions
 from app.orchestration.planner import RuleBasedClassifier
 from app.state.models import RunStatus, WorkflowRun, utcnow
-from app.state.repository import SQLiteRunRepository
+from app.state.repository import (
+    DuplicateIdempotencyKeyError,
+    RepositoryError,
+    SQLiteRunRepository,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
 
@@ -36,7 +49,10 @@ async def create_run(
     repository: SQLiteRunRepository = Depends(get_repository),
     connectors: Connectors = Depends(get_connectors),
 ) -> CreateRunResponse:
-    existing = repository.get_by_idempotency_key(request.idempotency_key)
+    try:
+        existing = repository.get_by_idempotency_key(request.idempotency_key)
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
     if existing:
         return CreateRunResponse(run=existing)
     approval_token = secrets.token_urlsafe(32)
@@ -47,9 +63,24 @@ async def create_run(
         approval_token_expires_at=utcnow() + timedelta(minutes=ttl_minutes),
         **request.model_dump(),
     )
-    repository.save(run)
-    repository.audit(run.run_id, "run_received", {"requester": run.requester})
-    await prepare_workflow(run, connectors, RuleBasedClassifier(), repository)
+    try:
+        repository.save(run)
+        repository.audit(run.run_id, "run_received", {"requester": run.requester})
+    except DuplicateIdempotencyKeyError as exc:
+        # Concurrent submissions with the same key: return the run that won the race.
+        concurrent = repository.get_by_idempotency_key(request.idempotency_key)
+        if concurrent is None:
+            raise storage_unavailable(exc) from exc
+        return CreateRunResponse(run=concurrent)
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
+    try:
+        await prepare_workflow(run, connectors, RuleBasedClassifier(), repository)
+    except WorkflowPreparationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Run {run.run_id} was recorded but preparation failed: {exc}",
+        ) from exc
     return CreateRunResponse(run=run, approval_token=approval_token)
 
 
@@ -93,3 +124,14 @@ async def execute_run(
         return await execute_approved_actions(run, connectors, repository)
     except PermissionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        # Invalid state transition, for example a cancelled or already executing run.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
+    except Exception as exc:
+        logger.exception("Execution failed for run %s", run.run_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Execution failed for run {run.run_id}: {exc}",
+        ) from exc

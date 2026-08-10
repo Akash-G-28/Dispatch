@@ -1,9 +1,13 @@
-from fastapi import Depends, HTTPException
+import logging
+
+from fastapi import Depends, HTTPException, status
 
 from app.connectors import Connectors
 from app.core.security import token_matches
 from app.state.models import WorkflowRun, utcnow
-from app.state.repository import RunNotFoundError, SQLiteRunRepository
+from app.state.repository import RepositoryError, RunNotFoundError, SQLiteRunRepository
+
+logger = logging.getLogger(__name__)
 
 
 def get_repository() -> SQLiteRunRepository:
@@ -16,11 +20,20 @@ def get_connectors() -> Connectors:
     return connectors
 
 
+def storage_unavailable(exc: Exception) -> HTTPException:
+    logger.exception("Workflow storage error: %s", exc)
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Workflow storage is unavailable"
+    )
+
+
 def load_run(run_id: str, repository: SQLiteRunRepository = Depends(get_repository)) -> WorkflowRun:
     try:
         return repository.get(run_id)
     except RunNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Run not found") from exc
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
 
 
 def require_approval_token(run: WorkflowRun, approval_token: str) -> None:
