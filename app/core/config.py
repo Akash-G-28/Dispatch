@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +24,13 @@ class Settings(BaseSettings):
     approval_token_ttl_minutes: int = 1440
     enable_docs: bool | None = None
 
+    @field_validator("enable_docs", mode="before")
+    @classmethod
+    def empty_enable_docs_as_none(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @property
     def is_local(self) -> bool:
         return self.app_env.lower() in {"local", "dev", "development", "test"}
@@ -35,4 +43,3 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-
