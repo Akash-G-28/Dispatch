@@ -2,7 +2,7 @@
 
 ## V1 (Current)
 
-Dispatch transforms a submitted `raw_request` and business requests into structured, governed engineering workflows.
+Dispatch transforms a submitted business request into a structured, governed engineering workflow.
 
 This is the product roadmap; see the [technical roadmap](docs/roadmap.md) for implementation phases.
 

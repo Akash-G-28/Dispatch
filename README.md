@@ -1,6 +1,6 @@
 # Dispatch
 
-**Dispatch is an alpha reference implementation of an orchestration layer for governed engineering execution.**
+**Dispatch is an AI engineering orchestrator: it turns business ideas into governed engineering execution.**
 
 It classifies the request, gathers context, applies engineering standards, produces a solution brief and delivery plan, enforces human approval, and prepares the downstream workflow for coding tools such as Codex, Cursor, Claude Code, or Devin.
 
@@ -22,7 +22,7 @@ project makes that operational layer concrete.
 - Durable SQLite workflow state with guarded transitions
 - Conservative request classification and a value/complexity/risk scorecard
 - Read-only standards retrieval before approval
-- One-time approval tokens before every delivery write
+- A verified approval record and matching token before every delivery write
 - An idempotency ledger that prevents duplicate repositories and issues on retries
 - Connector adapters with Sentry spans around external calls
 - Demo connectors that run without external accounts and preserve real integration boundaries
@@ -49,8 +49,9 @@ Audit Trail
 
 **State Machine**: `RECEIVED → CLASSIFIED → DRAFTED → PENDING_APPROVAL → APPROVED → EXECUTING → COMPLETED`
 
-Failures enter `FAILED`; cancellation is supported by the state model. The planner may read standards,
-but cannot write. The executor refuses to run without a stored approval record and matching token.
+Failures enter `FAILED` and can be retried. The state model also allows cancellation, though no
+endpoint exposes it yet. The planner may read standards but cannot write. The executor refuses to
+run without a stored approval record and matching token.
 
 ## Quick start
 
@@ -103,7 +104,7 @@ completion returns its existing artifacts. No connector write occurs before appr
 | `GET` | `/runs/{run_id}` | Read current state and artifacts |
 | `POST` | `/runs/{run_id}/approve` | Record a named human decision using the run token |
 | `POST` | `/runs/{run_id}/execute` | Perform approved, idempotent delivery actions |
-| `GET` | `/health` | Check service configuration |
+| `GET` | `/health` | Check service configuration and database liveness |
 
 ## Test
 
@@ -131,7 +132,7 @@ python -m app.eval.run_eval
 
 ## Success criteria
 
-- A small sample evaluation suite exercises representative classifications; it is not a statistical accuracy benchmark.
+- Representative classifications covered by the sample evaluation suite (not an accuracy benchmark)
 - Zero duplicate side effects under retries
 - 100% of write actions require approval
 - Every run produces state-transition audit records and connector traces

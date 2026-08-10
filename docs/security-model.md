@@ -38,6 +38,8 @@ This document describes the security architecture, threat model, and security co
 
 **Limitations**:
 - No built-in approver authentication (requires external integration)
+- `approved_by` is unauthenticated free text, so the approval record attests intent, not identity
+- The token is returned to the caller that created the run, so a requester holding it can approve its own run
 - Token must be transmitted securely to approver
 
 ### 2. Tool Permission Matrix
@@ -269,6 +271,9 @@ ALLOWED_TRANSITIONS = {
 5. **Post-Mortem**: Document incident and implement controls
 
 ## Compliance Considerations
+
+None of the following is implemented today. These are the control families a production
+deployment would have to satisfy, listed so that the gaps are explicit.
 
 ### SOC 2 Type II
 - Access control (authentication, authorization)

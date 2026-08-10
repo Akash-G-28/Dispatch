@@ -51,10 +51,10 @@ DRAFTED
 PENDING_APPROVAL
     ↓
 APPROVED → EXECUTING → COMPLETED
-                         (dead end)
 ```
 
-**Terminal States**: COMPLETED and CANCELLED. FAILED is retryable via `FAILED → EXECUTING`.
+**Terminal States**: COMPLETED and CANCELLED. Any state before COMPLETED can enter FAILED, which is
+retryable via `FAILED → EXECUTING`.
 
 **Guarded Transitions**: Each transition is validated against `ALLOWED_TRANSITIONS` matrix in `app/state/transitions.py`
 
