@@ -4,7 +4,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 
 from pydantic import ValidationError
 
@@ -37,7 +37,7 @@ class SQLiteRunRepository:
     def __init__(self, database_url: str) -> None:
         raw_path = database_url.removeprefix("sqlite+aiosqlite:///").removeprefix("sqlite:///")
         self.path = raw_path if raw_path == ":memory:" else str(Path(raw_path).resolve())
-        self._lock = Lock()
+        self._lock = RLock()
         self._connection: sqlite3.Connection | None = None
         if self.path == ":memory:":
             self._connection = sqlite3.connect(":memory:", check_same_thread=False)
@@ -48,8 +48,7 @@ class SQLiteRunRepository:
     def _session(self, operation: str, *, write: bool) -> Iterator[sqlite3.Connection]:
         """Yield a connection, holding the write lock, committing on success and rolling
         back on failure so a partial write is never left behind."""
-        if write:
-            self._lock.acquire()
+        self._lock.acquire()
         try:
             db = self._connection
             if db is None:
@@ -73,8 +72,7 @@ class SQLiteRunRepository:
                 if self._connection is None:
                     db.close()
         finally:
-            if write:
-                self._lock.release()
+            self._lock.release()
 
     def _initialize(self) -> None:
         try:
@@ -108,19 +106,9 @@ class SQLiteRunRepository:
 
     def save(self, run: WorkflowRun) -> WorkflowRun:
         previous_updated_at = run.updated_at
-        run.updated_at = utcnow()
-        # Token fields are excluded from public API serialization but must survive persistence.
-        persisted = run.model_dump(mode="json")
-        persisted["approval_token_hash"] = run.approval_token_hash
-        expires_at = run.approval_token_expires_at
-        persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
-        payload = json.dumps(persisted)
         try:
             with self._session("run save", write=True) as db:
-                db.execute(
-                    "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, payload=excluded.payload",
-                    (run.run_id, run.idempotency_key, run.status.value, payload),
-                )
+                self._persist_run(db, run)
         except sqlite3.IntegrityError as exc:
             run.updated_at = previous_updated_at
             raise DuplicateIdempotencyKeyError(run.idempotency_key) from exc
@@ -158,11 +146,75 @@ class SQLiteRunRepository:
         previous = run.status
         run.status = target
         try:
-            self.save(run)
+            with self._session("state transition", write=True) as db:
+                self._persist_run(db, run)
+                self._insert_audit(
+                    db,
+                    run.run_id,
+                    "state_transition",
+                    {"from": previous, "to": target, **(details or {})},
+                )
         except Exception:
             run.status = previous
             raise
-        self.audit(run.run_id, "state_transition", {"from": previous, "to": target, **(details or {})})
+
+    def claim_execution(self, run: WorkflowRun) -> bool:
+        if run.status not in {RunStatus.APPROVED, RunStatus.FAILED}:
+            return False
+        previous = run.status
+        run.status = RunStatus.EXECUTING
+        try:
+            with self._session("execution claim", write=True) as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT status FROM runs WHERE run_id = ?", (run.run_id,)).fetchone()
+                if not row or RunStatus(row["status"]) != previous:
+                    run.status = previous
+                    return False
+                self._persist_run(
+                    db,
+                    run,
+                    expected_status=previous,
+                )
+                self._insert_audit(
+                    db,
+                    run.run_id,
+                    "state_transition",
+                    {"from": previous, "to": RunStatus.EXECUTING},
+                )
+                return True
+        except Exception:
+            run.status = previous
+            raise
+
+    @staticmethod
+    def _persist_run(
+        db: sqlite3.Connection, run: WorkflowRun, *, expected_status: RunStatus | None = None
+    ) -> None:
+        run.updated_at = utcnow()
+        persisted = run.model_dump(mode="json")
+        persisted["approval_token_hash"] = run.approval_token_hash
+        expires_at = run.approval_token_expires_at
+        persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
+        payload = json.dumps(persisted)
+        if expected_status is None:
+            db.execute(
+                "INSERT INTO runs VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status, payload=excluded.payload",
+                (run.run_id, run.idempotency_key, run.status.value, payload),
+            )
+        else:
+            db.execute(
+                "UPDATE runs SET status = ?, payload = ? WHERE run_id = ? AND status = ?",
+                (run.status.value, payload, run.run_id, expected_status.value),
+            )
+
+    @staticmethod
+    def _insert_audit(
+        db: sqlite3.Connection, run_id: str, event: str, details: dict
+    ) -> None:
+        db.execute(
+            "INSERT INTO audit_events(run_id,event,details,created_at) VALUES (?,?,?,?)",
+            (run_id, event, json.dumps(details, default=str), utcnow().isoformat()),
+        )
 
     def audit(self, run_id: str, event: str, details: dict) -> None:
         try:
@@ -185,6 +237,29 @@ class SQLiteRunRepository:
                 if row:
                     return self._decode_effect(row["result"], action_key), False
                 result = operation()
+                db.execute(
+                    "INSERT INTO side_effects VALUES (?, ?, ?)",
+                    (action_key, run_id, json.dumps(result)),
+                )
+                return result, True
+        except sqlite3.Error as exc:
+            raise RepositoryError(f"Failed to record side effect {action_key}") from exc
+
+    async def async_effect(self, action_key: str, run_id: str, operation) -> tuple[dict, bool]:
+        with self._session("effect lookup", write=False) as db:
+            row = db.execute(
+                "SELECT result FROM side_effects WHERE action_key = ?", (action_key,)
+            ).fetchone()
+            if row:
+                return self._decode_effect(row["result"], action_key), False
+        result = await operation()
+        try:
+            with self._session("effect ledger", write=True) as db:
+                row = db.execute(
+                    "SELECT result FROM side_effects WHERE action_key = ?", (action_key,)
+                ).fetchone()
+                if row:
+                    return self._decode_effect(row["result"], action_key), False
                 db.execute(
                     "INSERT INTO side_effects VALUES (?, ?, ?)",
                     (action_key, run_id, json.dumps(result)),

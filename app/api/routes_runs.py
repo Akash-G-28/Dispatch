@@ -3,7 +3,7 @@ import secrets
 from datetime import timedelta
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.api.deps import (
     get_connectors,
@@ -40,12 +40,13 @@ router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
     description=(
         "Creates a durable workflow run, classifies the business request, retrieves applicable "
         "demo standards, drafts a solution brief, and pauses at the human approval gate. Save the "
-        "returned `run_id` and one-time `approval_token` for the next steps."
+        "returned `run_id` and approval token for the next steps."
     ),
     operation_id="submit_ai_request",
 )
 async def create_run(
     request: CreateRunRequest,
+    response: Response,
     repository: SQLiteRunRepository = Depends(get_repository),
     connectors: Connectors = Depends(get_connectors),
 ) -> CreateRunResponse:
@@ -54,6 +55,7 @@ async def create_run(
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc
     if existing:
+        response.status_code = status.HTTP_200_OK
         return CreateRunResponse(run=existing)
     approval_token = secrets.token_urlsafe(32)
     ttl_minutes = get_settings().approval_token_ttl_minutes
@@ -71,6 +73,7 @@ async def create_run(
         concurrent = repository.get_by_idempotency_key(request.idempotency_key)
         if concurrent is None:
             raise storage_unavailable(exc) from exc
+        response.status_code = status.HTTP_200_OK
         return CreateRunResponse(run=concurrent)
     except RepositoryError as exc:
         raise storage_unavailable(exc) from exc

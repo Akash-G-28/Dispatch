@@ -14,13 +14,12 @@ def test_configure_sentry_initializes_with_dsn(monkeypatch):
     calls = []
     monkeypatch.setattr(sentry_sdk, "init", lambda **kwargs: calls.append(kwargs))
     configure_sentry("https://key@example.invalid/1", "staging")
-    assert calls == [
-        {
-            "dsn": "https://key@example.invalid/1",
-            "environment": "staging",
-            "traces_sample_rate": 1.0,
-        }
-    ]
+    assert calls[0]["dsn"] == "https://key@example.invalid/1"
+    assert calls[0]["environment"] == "staging"
+    assert calls[0]["traces_sample_rate"] == 1.0
+    assert calls[0]["send_default_pii"] is False
+    assert calls[0]["include_local_variables"] is False
+    assert callable(calls[0]["before_send"])
 
 
 def test_traced_opens_a_named_span(monkeypatch):

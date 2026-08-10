@@ -1,8 +1,8 @@
+import hashlib
 import logging
 import re
 
 from app.connectors import Connectors
-from app.connectors.github_mcp import demo_issue_payload, demo_repo_payload
 from app.orchestration.failures import mark_failed
 from app.state.models import RunStatus, WorkflowRun
 from app.state.repository import SQLiteRunRepository
@@ -10,8 +10,14 @@ from app.state.repository import SQLiteRunRepository
 logger = logging.getLogger(__name__)
 
 
+def _hash_suffix(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:8]
+
+
 def _slug(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")[:60] or "ai-delivery-project"
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower())
+    slug = slug[:60].strip("-")
+    return slug or f"dispatch-{_hash_suffix(value)}"
 
 
 async def execute_approved_actions(
@@ -19,25 +25,26 @@ async def execute_approved_actions(
 ) -> WorkflowRun:
     if run.status not in {RunStatus.APPROVED, RunStatus.FAILED} or not run.approval:
         raise PermissionError("Run must have a verified approval before execution")
-    repository.transition(run, RunStatus.EXECUTING)
+    run.error = None
+    if not repository.claim_execution(run):
+        return repository.get(run.run_id)
     try:
-        repo_name = _slug(run.title)
-        repo_result, _ = repository.effect(
+        base_name = _slug(run.title)
+        suffix = _hash_suffix(run.run_id)
+        repo_name = f"{base_name[:51].rstrip('-')}-{suffix}"
+        repo_result, _ = await repository.async_effect(
             f"{run.run_id}:github:create_repo:{repo_name}", run.run_id,
-            lambda: demo_repo_payload(repo_name),
+            lambda: connectors.github.create_repo(repo_name, run.raw_request, approved=True),
         )
-        # The connector enforces policy and emits the trace; the durable effect ledger owns replay safety.
-        await connectors.github.create_repo(repo_name, run.raw_request, approved=True)
         issues = []
         for title in ("Validate use case and data controls", "Build approval-gated workflow", "Add evaluation and observability"):
             action_key = f"{run.run_id}:github:create_issue:{_slug(title)}"
-            cached, created = repository.effect(
+            cached, _ = await repository.async_effect(
                 action_key, run.run_id,
-                lambda title=title: demo_issue_payload(repo_result["full_name"], title),
+                lambda title=title: connectors.github.create_issue(
+                    repo_result["full_name"], title, "Starter delivery task", approved=True
+                ),
             )
-            if created:
-                traced_result = await connectors.github.create_issue(repo_result["full_name"], title, "Starter delivery task", approved=True)
-                cached.update(traced_result)
             issues.append(cached)
         run.artifacts.update({"repository": repo_result, "issues": issues})
         repository.transition(run, RunStatus.COMPLETED)
@@ -57,8 +64,12 @@ async def _notify_completion(
     trail rather than rolling the run back into FAILED."""
     repository_url = run.artifacts.get("repository", {}).get("url", "")
     try:
-        run.artifacts["slack_update"] = await connectors.slack.send_status(
-            f"Run {run.run_id} completed: {repository_url}", state_changed=True
+        run.artifacts["slack_update"], _ = await repository.async_effect(
+            f"{run.run_id}:slack:completion",
+            run.run_id,
+            lambda: connectors.slack.send_status(
+                f"Run {run.run_id} completed: {repository_url}", state_changed=True
+            ),
         )
     except Exception as exc:
         logger.exception("Completion notification failed for run %s", run.run_id)

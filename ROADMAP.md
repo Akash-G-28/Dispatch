@@ -2,7 +2,9 @@
 
 ## V1 (Current)
 
-Dispatch transforms meeting notes and business requests into structured, governed engineering workflows.
+Dispatch transforms a submitted business request into a structured, governed engineering workflow.
+
+This is the product roadmap; see the [technical roadmap](docs/roadmap.md) for implementation phases.
 
 It classifies requests, gathers context, produces solution briefs, enforces approval gates, and prepares execution while maintaining a complete audit trail.
 

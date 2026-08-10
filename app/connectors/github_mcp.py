@@ -1,3 +1,5 @@
+import hashlib
+
 from app.connectors.base import BaseConnector
 from app.core.policies import assert_tool_allowed
 from app.core.sentry_setup import traced
@@ -11,7 +13,8 @@ def demo_repo_payload(repo_name: str) -> dict:
 
 
 def demo_issue_payload(repo: str, title: str) -> dict:
-    number = abs(hash((repo, title))) % 10000
+    digest = hashlib.sha256(f"{repo}\0{title}".encode()).digest()
+    number = int.from_bytes(digest[:4], "big") % 10000
     return {"number": number, "title": title, "url": f"https://github.com/{repo}/issues/{number}"}
 
 

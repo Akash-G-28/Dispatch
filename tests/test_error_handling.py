@@ -110,10 +110,10 @@ def test_missing_run_error_message_names_the_run(repository):
 def test_failed_save_leaves_run_status_unchanged(repository, make_run):
     run = make_run()
 
-    def broken_save(_run: WorkflowRun) -> WorkflowRun:
+    def broken_session(*args, **kwargs):
         raise RepositoryError("database locked")
 
-    repository.save = broken_save
+    repository._session = broken_session
     with pytest.raises(RepositoryError):
         repository.transition(run, RunStatus.CLASSIFIED)
     assert run.status == RunStatus.RECEIVED

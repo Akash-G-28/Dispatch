@@ -19,12 +19,13 @@ def make_run(title: str = "Monthly commentary") -> WorkflowRun:
     [
         ("Monthly Commentary", "monthly-commentary"),
         ("  Spaces & symbols!  ", "spaces-symbols"),
-        ("***", "ai-delivery-project"),
+        ("***", None),
         ("x" * 80, "x" * 60),
     ],
 )
 def test_slug_normalizes_titles(title, expected):
-    assert _slug(title) == expected
+    result = _slug(title)
+    assert result == expected if expected else result.startswith("dispatch-")
 
 
 async def test_execution_requires_approved_status(repository, connectors):
@@ -91,7 +92,7 @@ async def test_failed_run_can_be_retried_without_duplicating_effects(repository,
     repository.save(run)
     completed = await execute_approved_actions(run, connectors, repository)
     assert completed.status == RunStatus.COMPLETED
-    assert completed.artifacts["repository"]["full_name"] == "demo-org/monthly-commentary"
+    assert completed.artifacts["repository"]["full_name"].startswith("demo-org/monthly-commentary-")
     assert [issue["number"] for issue in completed.artifacts["issues"]] == [
         issue["number"] for issue in repository.get(run.run_id).artifacts["issues"]
     ]

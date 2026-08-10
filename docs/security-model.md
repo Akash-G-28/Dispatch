@@ -1,13 +1,13 @@
 # Security Model
 
-This document describes the security architecture, threat model, and security controls implemented in the AI Delivery Control Plane.
+This document describes the security architecture, threat model, and security controls implemented in Dispatch.
 
 ## Threat Model
 
 ### Primary Threats Addressed
 
 1. **Unauthorized External Writes**: Preventing AI systems from creating external resources without human approval
-2. **Token Replay Attacks**: Preventing reuse of approval tokens
+2. **Unauthorized token use**: Restricting access to callers that possess the run secret; token reuse is permitted
 3. **Privilege Escalation**: Ensuring tools cannot exceed their permitted permissions
 4. **Data Exfiltration**: Preventing sensitive data from leaking through logs or monitoring
 5. **State Corruption**: Ensuring workflow state cannot be manipulated to bypass approval gates
@@ -18,7 +18,8 @@ This document describes the security architecture, threat model, and security co
 - Trusted internal network (no TLS required for demo mode)
 - Database access is restricted to application layer
 - Approval tokens are transmitted over secure channels in production
-- Callers present a static API key (`API_KEY`); per-approver identity still comes from an external system
+- Callers authenticate to `/runs` with the optional local or configured static `API_KEY`; per-approver
+  identity remains an external concern
 
 ## Security Controls
 
@@ -27,7 +28,7 @@ This document describes the security architecture, threat model, and security co
 **Control**: Explicit human approval required before any write operations.
 
 **Implementation**:
-- One-time cryptographically secure approval tokens
+- Cryptographically secure approval tokens with configurable expiration
 - Token hash stored in database (token never returned after creation)
 - Approval record persisted with approver identity and timestamp
 - Executor verifies both approval record and token hash before execution
@@ -37,7 +38,9 @@ This document describes the security architecture, threat model, and security co
 - Autonomous AI actions
 
 **Limitations**:
-- API key authentication is service-level, not per-approver (no RBAC)
+- API-key authentication is service-level, not per-approver (no RBAC)
+- `approved_by` is unauthenticated free text, so the approval record attests intent, not identity
+- The token is returned to the caller that created the run, so a requester holding it can approve its own run
 - Token must be transmitted securely to approver
 
 ### 2. Tool Permission Matrix
@@ -114,11 +117,10 @@ ALLOWED_TRANSITIONS = {
 - Constant-time comparison for verification
 
 **Threats Mitigated**:
-- Token replay attacks
 - Token leakage from database dumps
 
 **Limitations**:
-- Token TTL is configurable (`APPROVAL_TOKEN_TTL_MINUTES`, default 24h) but tokens are not single-use
+- Token TTL is configurable with `APPROVAL_TOKEN_TTL_MINUTES` (24 hours by default)
 - Lost tokens require workflow restart
 
 ### 6. Audit Logging
@@ -126,8 +128,8 @@ ALLOWED_TRANSITIONS = {
 **Control**: Complete audit trail of all state transitions and operations.
 
 **Implementation**:
-- Separate audit_log table
-- Every transition logged with timestamp, actor, and context
+- Separate `audit_events` table
+- Every transition logged with timestamp and context
 - Connector operations logged with Sentry spans
 - Immutable audit trail (no updates to audit records)
 
@@ -145,8 +147,7 @@ ALLOWED_TRANSITIONS = {
 
 **Implementation**:
 - Approval token excluded from API responses
-- Raw request content not sent to Sentry
-- PII filtering in connector implementations
+- Sentry `before_send` removes request data and local-variable capture is disabled
 - Environment variables for secrets (never committed)
 
 **Threats Mitigated**:
@@ -154,8 +155,7 @@ ALLOWED_TRANSITIONS = {
 - Credential leakage
 
 **Limitations**:
-- Requires manual sanitization in connector implementations
-- No automatic PII detection
+- The scrubber is not a general PII detector; production deployments need explicit classification and retention controls
 
 ### 8. Demo Mode Isolation
 
@@ -184,7 +184,7 @@ ALLOWED_TRANSITIONS = {
 ### State Layer
 - SQLite database with file permissions
 - Transactional state updates
-- Foreign key constraints
+- Parameterized queries and atomic state/audit transactions
 
 ### Connector Layer
 - Permission checks before tool execution
@@ -199,7 +199,7 @@ ALLOWED_TRANSITIONS = {
 ## Recommended Production Enhancements
 
 ### 1. Authentication & Authorization
-- Replace the static API key with OAuth2/JWT authentication middleware
+- Add OAuth2/JWT authentication middleware
 - Implement role-based access control (RBAC)
 - Approver identity verification
 - Multi-factor approval for high-risk operations
@@ -272,6 +272,9 @@ ALLOWED_TRANSITIONS = {
 
 ## Compliance Considerations
 
+None of the following is implemented today. These are the control families a production
+deployment would have to satisfy, listed so that the gaps are explicit.
+
 ### SOC 2 Type II
 - Access control (authentication, authorization)
 - Change management (approval gates)
@@ -312,7 +315,7 @@ Before production deployment:
 
 ## Known Limitations
 
-1. **Service-Level Authentication Only**: A static API key guards `/runs`; there is no user identity or RBAC
+1. **No Authentication**: Demo mode lacks user authentication
 2. **Single Database**: SQLite not suitable for production
 3. **No Rate Limiting**: Vulnerable to abuse in production
 4. **No Input Validation Beyond Pydantic**: Additional sanitization may be needed

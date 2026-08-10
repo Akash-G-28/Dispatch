@@ -26,7 +26,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="AI Delivery Control Plane",
+    title="Dispatch",
     summary="Turn AI requests into approved, auditable delivery workflows.",
     description=(
         "A human-in-the-loop control plane that classifies business AI requests, drafts "
@@ -90,7 +90,7 @@ async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
 )
 async def health() -> JSONResponse:
     body = {
-        "service": "ai-delivery-control-plane",
+        "service": "dispatch",
         "version": __version__,
         "status": "ok",
         "database": "ok",

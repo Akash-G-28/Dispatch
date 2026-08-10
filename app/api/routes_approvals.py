@@ -15,7 +15,7 @@ router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
     tags=["2. Human Approval"],
     summary="Approve the proposed delivery plan",
     description=(
-        "Records the named approver and reason after verifying the one-time token returned when "
+        "Records the named approver and reason after verifying the run token returned when "
         "the run was created. This moves the workflow from `PENDING_APPROVAL` to `APPROVED`; it "
         "does not execute external actions yet."
     ),

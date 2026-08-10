@@ -22,6 +22,14 @@ def test_environment_variables_override_defaults(monkeypatch):
     )
 
 
+def test_empty_enable_docs_uses_local_default(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.setenv("ENABLE_DOCS", "   ")
+    settings = Settings(_env_file=None)
+    assert settings.enable_docs is None
+    assert settings.docs_visible is True
+
+
 def test_unknown_environment_variables_are_ignored(monkeypatch):
     monkeypatch.setenv("TOTALLY_UNRELATED_SETTING", "value")
     assert Settings(_env_file=None).app_env == "local"

@@ -1,22 +1,15 @@
 # Dispatch
 
-**Dispatch is an AI Engineering Orchestrator that transforms business ideas into governed engineering execution.**
+**Dispatch is an AI engineering orchestrator: it turns business ideas into governed engineering execution.**
 
 It classifies the request, gathers context, applies engineering standards, produces a solution brief and delivery plan, enforces human approval, and prepares the downstream workflow for coding tools such as Codex, Cursor, Claude Code, or Devin.
 
-Dispatch is not another code-generation assistant. It is the orchestration layer between business intent and engineering execution.
+It is not another code-generation assistant; it is the orchestration layer between business intent and future engineering execution.
 
 Status: Alpha reference implementation. External connectors currently run in deterministic demo mode and do not create real GitHub, Notion, Slack, or coding-agent resources until their MCP transports are implemented.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
-A production-style FastAPI service that converts a vague business AI request into a structured
-classification, standards-grounded solution brief, explicitly approved delivery plan, idempotent
-GitHub bootstrap, Slack update, and auditable execution trace.
-
-> **Status:** Alpha reference implementation. External connectors run in deterministic demo mode;
-> they do not create real GitHub, Notion, or Slack resources until their MCP transports are implemented.
 
 ## Why this exists
 
@@ -29,7 +22,7 @@ project makes that operational layer concrete.
 - Durable SQLite workflow state with guarded transitions
 - Conservative request classification and a value/complexity/risk scorecard
 - Read-only standards retrieval before approval
-- One-time approval tokens before every delivery write
+- A verified approval record and matching token before every delivery write
 - An idempotency ledger that prevents duplicate repositories and issues on retries
 - Connector adapters with Sentry spans around external calls
 - Demo connectors that run without external accounts and preserve real integration boundaries
@@ -56,8 +49,9 @@ Audit Trail
 
 **State Machine**: `RECEIVED → CLASSIFIED → DRAFTED → PENDING_APPROVAL → APPROVED → EXECUTING → COMPLETED`
 
-Failures enter `FAILED`; cancellation is supported by the state model. The planner may read standards,
-but cannot write. The executor refuses to run without a stored approval record and matching token.
+Failures enter `FAILED` and can be retried. The state model also allows cancellation, though no
+endpoint exposes it yet. The planner may read standards but cannot write. The executor refuses to
+run without a stored approval record and matching token.
 
 ## Quick start
 
@@ -65,24 +59,20 @@ Requires Python 3.11+.
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
+source .venv/bin/activate
 pip install -e ".[dev]"
-copy .env.example .env
+cp .env.example .env
 python -m uvicorn app.main:app --reload
 ```
 
-Open `http://localhost:8000/docs` for the interactive API. Docs are served only when `APP_ENV` is a
-local/development value, unless `ENABLE_DOCS=true` is set explicitly.
+On Windows, use `.venv\Scripts\activate` and `copy .env.example .env`.
 
-## Authentication
-
-Every `/runs` route requires a static API key sent as `X-API-Key` or `Authorization: Bearer <key>`.
-Set `API_KEY` in `.env`. With `APP_ENV=local` the key is optional so the demo flow runs unauthenticated;
-any other `APP_ENV` refuses `/runs` requests with `503` until `API_KEY` is configured.
+Open `http://localhost:8000/docs` for the interactive API.
 
 ## Demo flow
 
-Create a run. Save the `approval_token`: it is returned only on first creation.
+Create a run. Save the `approval_token`: it is returned only on first creation and expires after the
+configured `APPROVAL_TOKEN_TTL_MINUTES` (24 hours by default).
 
 ```bash
 curl -X POST http://localhost:8000/runs -H "Content-Type: application/json" -d '{
@@ -115,7 +105,7 @@ completion returns its existing artifacts. No connector write occurs before appr
 | `GET` | `/runs/{run_id}` | Read current state and artifacts |
 | `POST` | `/runs/{run_id}/approve` | Record a named human decision using the run token |
 | `POST` | `/runs/{run_id}/execute` | Perform approved, idempotent delivery actions |
-| `GET` | `/health` | Check service availability (unauthenticated) |
+| `GET` | `/health` | Check service configuration and database liveness |
 
 ## Test
 
@@ -137,15 +127,13 @@ python -m app.eval.run_eval
 1. Implement authenticated JSON-RPC/MCP transports in `app/connectors/`.
 2. Replace the local classifier with an LLM structured-output adapter using the supplied prompt.
 3. Move SQLite to Postgres and add row-level concurrency controls for multiple workers.
-4. Store approval token hashes in a secrets-aware store and add token rotation; expiry is configurable
-   through `APPROVAL_TOKEN_TTL_MINUTES`.
-5. Replace the static `API_KEY` with OAuth2/OIDC and per-approver identity.
-6. Add connector timeouts, rate-limit handling, and retries only where calls are idempotent.
-7. Configure `SENTRY_DSN`; keep sensitive request content out of span attributes.
+4. Store approval token hashes in a secrets-aware store and add token expiry/rotation.
+5. Add connector timeouts, rate-limit handling, and retries only where calls are idempotent.
+6. Configure `SENTRY_DSN`; keep sensitive request content out of span attributes.
 
 ## Success criteria
 
-- 90%+ valid classifications on a curated evaluation set
+- Representative classifications covered by the sample evaluation suite (not an accuracy benchmark)
 - Zero duplicate side effects under retries
 - 100% of write actions require approval
 - Every run produces state-transition audit records and connector traces

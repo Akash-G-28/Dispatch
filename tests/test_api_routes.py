@@ -39,7 +39,7 @@ def test_health_reports_version_and_connector_mode(client):
     body = client.get("/health").json()
     assert body["status"] == "ok"
     assert body["connector_mode"] == "demo"
-    assert body["service"] == "ai-delivery-control-plane"
+    assert body["service"] == "dispatch"
 
 
 def test_create_run_classifies_and_pauses_for_approval(client):
@@ -54,7 +54,7 @@ def test_create_run_classifies_and_pauses_for_approval(client):
 def test_create_run_replays_existing_run_without_new_token(client):
     run_id, _ = create_run(client)
     replay = client.post("/runs", json=CREATE_PAYLOAD)
-    assert replay.status_code == 201
+    assert replay.status_code == 200
     assert replay.json()["run"]["run_id"] == run_id
     assert replay.json()["approval_token"] is None
 

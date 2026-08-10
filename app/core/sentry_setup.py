@@ -14,7 +14,21 @@ def configure_sentry(dsn: str, environment: str) -> None:
         logger.info("SENTRY_DSN is not set; error reporting is disabled")
         return
     try:
-        sentry_sdk.init(dsn=dsn, environment=environment, traces_sample_rate=1.0)
+        def before_send(event, hint):
+            request = event.get("request")
+            if request:
+                request.pop("data", None)
+                request.pop("cookies", None)
+            return event
+
+        sentry_sdk.init(
+            dsn=dsn,
+            environment=environment,
+            traces_sample_rate=1.0,
+            send_default_pii=False,
+            include_local_variables=False,
+            before_send=before_send,
+        )
     except Exception:
         logger.exception("Sentry initialization failed; continuing without error reporting")
 
