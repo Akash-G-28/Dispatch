@@ -1,6 +1,6 @@
 [project]
 name = "ai-delivery-control-plane"
-version = "0.1."
+version = "0.1.0"
 description = "Approval-gated control plane for turning AI requests into auditable delivery workflows"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -9,7 +9,6 @@ keywords = ["ai", "fastapi", "workflow", "governance", "human-in-the-loop", "mcp
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Framework :: FastAPI",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -26,7 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3,<9", "pytest-asyncio>=0.24,<1"]
+dev = ["pytest>=9.0.3,<10", "pytest-asyncio>=1.0,<2", "httpx>=0.27,<1"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

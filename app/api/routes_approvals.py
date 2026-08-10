@@ -1,13 +1,12 @@
-import secrets
-
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.routes_runs import get_repository, token_hash
+from app.api.routes_runs import get_repository
 from app.api.schemas import ApprovalRequest
+from app.core.security import require_api_key, verify_approval_token
 from app.state.models import ApprovalRecord, RunStatus, WorkflowRun
 from app.state.repository import RunNotFoundError, SQLiteRunRepository
 
-router = APIRouter(prefix="/runs")
+router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
 
 
 @router.post(
@@ -33,8 +32,7 @@ async def approve_run(
         raise HTTPException(status_code=404, detail="Run not found") from exc
     if run.status != RunStatus.PENDING_APPROVAL:
         raise HTTPException(status_code=409, detail="Run is not pending approval")
-    if not run.approval_token_hash or not secrets.compare_digest(run.approval_token_hash, token_hash(request.approval_token)):
-        raise HTTPException(status_code=403, detail="Invalid approval token")
+    verify_approval_token(run, request.approval_token)
     run.approval = ApprovalRecord(approved_by=request.approved_by, reason=request.reason)
     repository.transition(run, RunStatus.APPROVED, {"approved_by": request.approved_by})
     return run

@@ -6,6 +6,7 @@ from app.state.models import WorkflowRun
 class CreateRunRequest(BaseModel):
     requester: str = Field(
         min_length=1,
+        max_length=120,
         description="Person or team submitting the business request.",
         examples=["Akash"],
     )
@@ -17,6 +18,7 @@ class CreateRunRequest(BaseModel):
     )
     raw_request: str = Field(
         min_length=10,
+        max_length=8000,
         description="The original business problem or AI opportunity to assess.",
         examples=["Can AI help automate monthly exposure commentary generation?"],
     )
@@ -36,15 +38,18 @@ class CreateRunResponse(BaseModel):
 class ApprovalRequest(BaseModel):
     approved_by: str = Field(
         min_length=1,
+        max_length=120,
         description="Name or identifier of the human accepting responsibility for the decision.",
         examples=["Akash"],
     )
     approval_token: str = Field(
         min_length=20,
+        max_length=200,
         description="One-time token returned by the original POST /runs response.",
     )
     reason: str | None = Field(
         default=None,
+        max_length=2000,
         description="Optional explanation, constraint, or evidence supporting the decision.",
         examples=["Approved for controlled demo execution."],
     )
@@ -53,5 +58,6 @@ class ApprovalRequest(BaseModel):
 class ExecuteRequest(BaseModel):
     approval_token: str = Field(
         min_length=20,
+        max_length=200,
         description="The same token used to approve the workflow run.",
     )

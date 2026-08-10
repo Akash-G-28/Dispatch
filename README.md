@@ -71,7 +71,14 @@ copy .env.example .env
 python -m uvicorn app.main:app --reload
 ```
 
-Open `http://localhost:8000/docs` for the interactive API.
+Open `http://localhost:8000/docs` for the interactive API. Docs are served only when `APP_ENV` is a
+local/development value, unless `ENABLE_DOCS=true` is set explicitly.
+
+## Authentication
+
+Every `/runs` route requires a static API key sent as `X-API-Key` or `Authorization: Bearer <key>`.
+Set `API_KEY` in `.env`. With `APP_ENV=local` the key is optional so the demo flow runs unauthenticated;
+any other `APP_ENV` refuses `/runs` requests with `503` until `API_KEY` is configured.
 
 ## Demo flow
 
@@ -108,7 +115,7 @@ completion returns its existing artifacts. No connector write occurs before appr
 | `GET` | `/runs/{run_id}` | Read current state and artifacts |
 | `POST` | `/runs/{run_id}/approve` | Record a named human decision using the run token |
 | `POST` | `/runs/{run_id}/execute` | Perform approved, idempotent delivery actions |
-| `GET` | `/health` | Check service configuration |
+| `GET` | `/health` | Check service availability (unauthenticated) |
 
 ## Test
 
@@ -130,9 +137,11 @@ python -m app.eval.run_eval
 1. Implement authenticated JSON-RPC/MCP transports in `app/connectors/`.
 2. Replace the local classifier with an LLM structured-output adapter using the supplied prompt.
 3. Move SQLite to Postgres and add row-level concurrency controls for multiple workers.
-4. Store approval token hashes in a secrets-aware store and add token expiry/rotation.
-5. Add connector timeouts, rate-limit handling, and retries only where calls are idempotent.
-6. Configure `SENTRY_DSN`; keep sensitive request content out of span attributes.
+4. Store approval token hashes in a secrets-aware store and add token rotation; expiry is configurable
+   through `APPROVAL_TOKEN_TTL_MINUTES`.
+5. Replace the static `API_KEY` with OAuth2/OIDC and per-approver identity.
+6. Add connector timeouts, rate-limit handling, and retries only where calls are idempotent.
+7. Configure `SENTRY_DSN`; keep sensitive request content out of span attributes.
 
 ## Success criteria
 

@@ -1,18 +1,20 @@
-import hashlib
 import secrets
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.schemas import CreateRunRequest, CreateRunResponse, ExecuteRequest
 from app.connectors import Connectors
+from app.core.config import get_settings
+from app.core.security import require_api_key, token_hash, verify_approval_token
 from app.orchestration.engine import prepare_workflow
 from app.orchestration.executor import execute_approved_actions
 from app.orchestration.planner import RuleBasedClassifier
-from app.state.models import RunStatus, WorkflowRun
+from app.state.models import RunStatus, WorkflowRun, utcnow
 from app.state.repository import RunNotFoundError, SQLiteRunRepository
 
-router = APIRouter(prefix="/runs")
+router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
 
 
 def get_repository() -> SQLiteRunRepository:
@@ -23,10 +25,6 @@ def get_repository() -> SQLiteRunRepository:
 def get_connectors() -> Connectors:
     from app.main import connectors
     return connectors
-
-
-def token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 @router.post(
@@ -51,8 +49,12 @@ async def create_run(
     if existing:
         return CreateRunResponse(run=existing)
     approval_token = secrets.token_urlsafe(32)
+    ttl_minutes = get_settings().approval_token_ttl_minutes
     run = WorkflowRun(
-        run_id=str(uuid4()), approval_token_hash=token_hash(approval_token), **request.model_dump()
+        run_id=str(uuid4()),
+        approval_token_hash=token_hash(approval_token),
+        approval_token_expires_at=utcnow() + timedelta(minutes=ttl_minutes),
+        **request.model_dump(),
     )
     repository.save(run)
     repository.audit(run.run_id, "run_received", {"requester": run.requester})
@@ -100,8 +102,7 @@ async def execute_run(
         run = repository.get(run_id)
     except RunNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Run not found") from exc
-    if not run.approval_token_hash or not secrets.compare_digest(run.approval_token_hash, token_hash(request.approval_token)):
-        raise HTTPException(status_code=403, detail="Invalid approval token")
+    verify_approval_token(run, request.approval_token)
     if run.status == RunStatus.COMPLETED:
         return run
     try:

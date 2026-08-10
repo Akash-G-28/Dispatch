@@ -31,6 +31,9 @@ app = FastAPI(
     ),
     version=__version__,
     lifespan=lifespan,
+    docs_url="/docs" if settings.docs_visible else None,
+    redoc_url="/redoc" if settings.docs_visible else None,
+    openapi_url="/openapi.json" if settings.docs_visible else None,
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=[
         {
@@ -68,14 +71,14 @@ app.include_router(approvals_router)
     "/health",
     tags=["Service Health"],
     summary="Check service health",
-    description="Returns the application version, environment, and active connector mode.",
+    description=(
+        "Returns the application version and status. Environment and connector mode are only "
+        "included in local environments."
+    ),
     operation_id="check_service_health",
 )
 async def health() -> dict:
-    return {
-        "service": "ai-delivery-control-plane",
-        "version": __version__,
-        "status": "ok",
-        "environment": settings.app_env,
-        "connector_mode": settings.connector_mode,
-    }
+    payload = {"service": "ai-delivery-control-plane", "version": __version__, "status": "ok"}
+    if settings.is_local:
+        payload |= {"environment": settings.app_env, "connector_mode": settings.connector_mode}
+    return payload

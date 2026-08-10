@@ -43,6 +43,8 @@ async def execute_approved_actions(
         repository.save(run)
         return run
     except Exception as exc:
-        run.error = str(exc)
+        # Detail stays in the audit trail; API consumers only see a generic failure message.
+        repository.audit(run.run_id, "execution_failed", {"error_type": type(exc).__name__, "error": str(exc)})
+        run.error = "Execution failed. See the audit trail for details."
         repository.transition(run, RunStatus.FAILED)
         raise
