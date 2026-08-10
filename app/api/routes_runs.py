@@ -1,5 +1,6 @@
 import logging
 import secrets
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,11 +14,12 @@ from app.api.deps import (
 )
 from app.api.schemas import CreateRunRequest, CreateRunResponse, ExecuteRequest
 from app.connectors import Connectors
-from app.core.security import token_hash
+from app.core.config import get_settings
+from app.core.security import require_api_key, token_hash
 from app.orchestration.engine import WorkflowPreparationError, prepare_workflow
 from app.orchestration.executor import execute_approved_actions
 from app.orchestration.planner import RuleBasedClassifier
-from app.state.models import RunStatus, WorkflowRun
+from app.state.models import RunStatus, WorkflowRun, utcnow
 from app.state.repository import (
     DuplicateIdempotencyKeyError,
     RepositoryError,
@@ -26,7 +28,7 @@ from app.state.repository import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/runs")
+router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
 
 
 @router.post(
@@ -54,8 +56,12 @@ async def create_run(
     if existing:
         return CreateRunResponse(run=existing)
     approval_token = secrets.token_urlsafe(32)
+    ttl_minutes = get_settings().approval_token_ttl_minutes
     run = WorkflowRun(
-        run_id=str(uuid4()), approval_token_hash=token_hash(approval_token), **request.model_dump()
+        run_id=str(uuid4()),
+        approval_token_hash=token_hash(approval_token),
+        approval_token_expires_at=utcnow() + timedelta(minutes=ttl_minutes),
+        **request.model_dump(),
     )
     try:
         repository.save(run)

@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, status
 
 from app.connectors import Connectors
 from app.core.security import token_matches
-from app.state.models import WorkflowRun
+from app.state.models import WorkflowRun, utcnow
 from app.state.repository import RepositoryError, RunNotFoundError, SQLiteRunRepository
 
 logger = logging.getLogger(__name__)
@@ -39,3 +39,5 @@ def load_run(run_id: str, repository: SQLiteRunRepository = Depends(get_reposito
 def require_approval_token(run: WorkflowRun, approval_token: str) -> None:
     if not token_matches(run.approval_token_hash, approval_token):
         raise HTTPException(status_code=403, detail="Invalid approval token")
+    if run.approval_token_expires_at and run.approval_token_expires_at <= utcnow():
+        raise HTTPException(status_code=403, detail="Approval token expired")

@@ -35,6 +35,9 @@ app = FastAPI(
     ),
     version=__version__,
     lifespan=lifespan,
+    docs_url="/docs" if settings.docs_visible else None,
+    redoc_url="/redoc" if settings.docs_visible else None,
+    openapi_url="/openapi.json" if settings.docs_visible else None,
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=[
         {
@@ -79,7 +82,10 @@ async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
     "/health",
     tags=["Service Health"],
     summary="Check service health",
-    description="Returns the application version, environment, and active connector mode.",
+    description=(
+        "Returns the application version and status. Environment and connector mode are only "
+        "included in local environments."
+    ),
     operation_id="check_service_health",
 )
 async def health() -> JSONResponse:
@@ -87,14 +93,16 @@ async def health() -> JSONResponse:
         "service": "ai-delivery-control-plane",
         "version": __version__,
         "status": "ok",
-        "environment": settings.app_env,
-        "connector_mode": settings.connector_mode,
         "database": "ok",
     }
+    if settings.is_local:
+        body |= {"environment": settings.app_env, "connector_mode": settings.connector_mode}
     try:
         repository.healthcheck()
     except RepositoryError as exc:
         logger.exception("Health check failed")
-        body.update({"status": "unavailable", "database": "unavailable", "detail": str(exc)})
+        body.update({"status": "unavailable", "database": "unavailable"})
+        if settings.is_local:
+            body["detail"] = str(exc)
         return JSONResponse(status_code=503, content=body)
     return JSONResponse(content=body)

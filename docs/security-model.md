@@ -18,7 +18,7 @@ This document describes the security architecture, threat model, and security co
 - Trusted internal network (no TLS required for demo mode)
 - Database access is restricted to application layer
 - Approval tokens are transmitted over secure channels in production
-- Human approvers are authenticated via external system (not implemented in demo)
+- Callers present a static API key (`API_KEY`); per-approver identity still comes from an external system
 
 ## Security Controls
 
@@ -37,7 +37,7 @@ This document describes the security architecture, threat model, and security co
 - Autonomous AI actions
 
 **Limitations**:
-- No built-in approver authentication (requires external integration)
+- API key authentication is service-level, not per-approver (no RBAC)
 - Token must be transmitted securely to approver
 
 ### 2. Tool Permission Matrix
@@ -118,7 +118,7 @@ ALLOWED_TRANSITIONS = {
 - Token leakage from database dumps
 
 **Limitations**:
-- No token expiration in current implementation
+- Token TTL is configurable (`APPROVAL_TOKEN_TTL_MINUTES`, default 24h) but tokens are not single-use
 - Lost tokens require workflow restart
 
 ### 6. Audit Logging
@@ -199,7 +199,7 @@ ALLOWED_TRANSITIONS = {
 ## Recommended Production Enhancements
 
 ### 1. Authentication & Authorization
-- Add OAuth2/JWT authentication middleware
+- Replace the static API key with OAuth2/JWT authentication middleware
 - Implement role-based access control (RBAC)
 - Approver identity verification
 - Multi-factor approval for high-risk operations
@@ -312,7 +312,7 @@ Before production deployment:
 
 ## Known Limitations
 
-1. **No Authentication**: Demo mode lacks user authentication
+1. **Service-Level Authentication Only**: A static API key guards `/runs`; there is no user identity or RBAC
 2. **Single Database**: SQLite not suitable for production
 3. **No Rate Limiting**: Vulnerable to abuse in production
 4. **No Input Validation Beyond Pydantic**: Additional sanitization may be needed

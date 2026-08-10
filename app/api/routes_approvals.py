@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_repository, load_run, require_approval_token, storage_unavailable
 from app.api.schemas import ApprovalRequest
+from app.core.security import require_api_key
 from app.state.models import ApprovalRecord, RunStatus, WorkflowRun
 from app.state.repository import RepositoryError, SQLiteRunRepository
 
-router = APIRouter(prefix="/runs")
+router = APIRouter(prefix="/runs", dependencies=[Depends(require_api_key)])
 
 
 @router.post(

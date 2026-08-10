@@ -109,9 +109,11 @@ class SQLiteRunRepository:
     def save(self, run: WorkflowRun) -> WorkflowRun:
         previous_updated_at = run.updated_at
         run.updated_at = utcnow()
-        # The token hash is excluded from public API serialization but must survive persistence.
+        # Token fields are excluded from public API serialization but must survive persistence.
         persisted = run.model_dump(mode="json")
         persisted["approval_token_hash"] = run.approval_token_hash
+        expires_at = run.approval_token_expires_at
+        persisted["approval_token_expires_at"] = expires_at.isoformat() if expires_at else None
         payload = json.dumps(persisted)
         try:
             with self._session("run save", write=True) as db:
