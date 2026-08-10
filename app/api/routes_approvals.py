@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.deps import get_repository, load_run, require_approval_token
+from app.api.deps import get_repository, load_run, require_approval_token, storage_unavailable
 from app.api.schemas import ApprovalRequest
 from app.state.models import ApprovalRecord, RunStatus, WorkflowRun
-from app.state.repository import SQLiteRunRepository
+from app.state.repository import RepositoryError, SQLiteRunRepository
 
 router = APIRouter(prefix="/runs")
 
@@ -29,5 +29,10 @@ async def approve_run(
         raise HTTPException(status_code=409, detail="Run is not pending approval")
     require_approval_token(run, request.approval_token)
     run.approval = ApprovalRecord(approved_by=request.approved_by, reason=request.reason)
-    repository.transition(run, RunStatus.APPROVED, {"approved_by": request.approved_by})
+    try:
+        repository.transition(run, RunStatus.APPROVED, {"approved_by": request.approved_by})
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RepositoryError as exc:
+        raise storage_unavailable(exc) from exc
     return run
