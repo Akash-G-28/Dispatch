@@ -39,3 +39,12 @@ def test_traced_opens_a_named_span(monkeypatch):
     with traced("connector.github", "Create starter repository"):
         pass
     assert spans == [{"op": "connector.github", "name": "Create starter repository"}]
+
+
+def test_sentry_initialization_failure_does_not_break_startup(monkeypatch, caplog):
+    def broken_init(**_kwargs):
+        raise ValueError("bad dsn")
+
+    monkeypatch.setattr(sentry_sdk, "init", broken_init)
+    configure_sentry("not-a-dsn", "local")
+    assert "Sentry initialization failed" in caplog.text
